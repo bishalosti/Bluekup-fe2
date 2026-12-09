@@ -1,0 +1,321 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+
+/* Flag emoji: use the colour emoji font at a size that matches the text (Inter has no flags). */
+@font-face {
+  font-family: "Flags";
+  src: local("Apple Color Emoji"), local("Segoe UI Emoji"), local("Noto Color Emoji");
+  unicode-range: U+1F1E6-1F1FF;
+  size-adjust: 112%;
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Silk design tokens (spec 2.2).
+ * Every colour in the app comes from these variables, so dark mode is a token swap.
+ */
+:root {
+  /* Cool neutral scale (matches the blue-grey surfaces) */
+  --grey-50: #f9fafb;
+  --grey-100: #f3f4f6;
+  --grey-200: #e5e7eb;
+  --grey-300: #d1d5db;
+  --grey-400: #9ca3af;
+  --grey-500: #6b7280;
+  --grey-600: #4b5563;
+  --grey-700: #374151;
+  --grey-800: #1f2937;
+  --grey-900: #111827;
+
+  --background: #f7f8fa;
+  --foreground: var(--grey-900);
+  --card: #ffffff;
+  --card-foreground: var(--grey-900);
+  --popover: #ffffff;
+  --popover-foreground: var(--grey-900);
+  --muted: #f2f4f7;
+  --muted-foreground: var(--grey-500);
+  --accent: #f2f4f7;
+  --accent-foreground: var(--grey-900);
+  --border: #e7e9ee;
+  --input: #dcdfe5;
+
+  /* Bluekup blue: primary actions and active states only */
+  --primary: #2f5bff;
+  --primary-hover: #2449e0;
+  --primary-foreground: #ffffff;
+  --primary-soft: #eef2ff;
+  --primary-soft-foreground: #2443c9;
+  --ring: #2f5bff;
+
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+
+  /* Sidebar */
+  --sidebar: #ffffff;
+  --sidebar-foreground: var(--grey-600);
+  --sidebar-active: var(--primary-soft);
+  --sidebar-active-foreground: var(--primary-soft-foreground);
+
+  /* Status colours (spec 2.4): bg / fg / dot */
+  --status-grey-bg: #f1f2f4;
+  --status-grey-fg: #4b5162;
+  --status-grey-dot: #8b90a0;
+  --status-blue-bg: #eaf0ff;
+  --status-blue-fg: #2443c9;
+  --status-blue-dot: #2f5bff;
+  --status-violet-bg: #f3edff;
+  --status-violet-fg: #6431c9;
+  --status-violet-dot: #8b5cf6;
+  --status-amber-bg: #fff6e0;
+  --status-amber-fg: #9a5b00;
+  --status-amber-dot: #f59e0b;
+  --status-green-bg: #e7f8ef;
+  --status-green-fg: #137a43;
+  --status-green-dot: #16a34a;
+  --status-red-bg: #fdecec;
+  --status-red-fg: #b42318;
+  --status-red-dot: #ef4444;
+
+  --shadow-soft: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 24px -4px rgb(16 24 40 / 0.1);
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04);
+  --scrollbar: rgb(15 23 42 / 0.18);
+  --scrollbar-hover: rgb(15 23 42 / 0.32);
+
+  --radius-card: 10px;
+  --radius-control: 8px;
+
+  /* Density */
+  --row-height: 48px;
+  --control-height: 36px;
+}
+
+[data-density="compact"] {
+  --row-height: 36px;
+  --control-height: 32px;
+}
+
+.dark {
+  --background: #0f1115;
+  --foreground: #e9eaee;
+  --card: #161920;
+  --card-foreground: #e9eaee;
+  --popover: #1b1f27;
+  --popover-foreground: #e9eaee;
+  --muted: #1f232c;
+  --muted-foreground: #9aa0ad;
+  --accent: #232834;
+  --accent-foreground: #e9eaee;
+  --border: #272c36;
+  --input: #313744;
+
+  --primary: #4a72ff;
+  --primary-hover: #6286ff;
+  --primary-foreground: #ffffff;
+  --primary-soft: #1a2448;
+  --primary-soft-foreground: #a9bcff;
+  --ring: #6286ff;
+
+  --destructive: #ef4444;
+
+  --sidebar: #12151b;
+  --sidebar-foreground: #b8bcc7;
+
+  --status-grey-bg: #252a33;
+  --status-grey-fg: #c3c7d1;
+  --status-grey-dot: #8b90a0;
+  --status-blue-bg: #18244a;
+  --status-blue-fg: #a9bcff;
+  --status-blue-dot: #6286ff;
+  --status-violet-bg: #2a1d4a;
+  --status-violet-fg: #c9b3ff;
+  --status-violet-dot: #a78bfa;
+  --status-amber-bg: #3a2a0c;
+  --status-amber-fg: #f8c56a;
+  --status-amber-dot: #f59e0b;
+  --status-green-bg: #0f3122;
+  --status-green-fg: #7ee0a8;
+  --status-green-dot: #22c55e;
+  --status-red-bg: #3d1717;
+  --status-red-fg: #fca5a5;
+  --status-red-dot: #ef4444;
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -4px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25);
+  --scrollbar: rgb(255 255 255 / 0.14);
+  --scrollbar-hover: rgb(255 255 255 / 0.26);
+}
+
+@theme inline {
+  --font-sans: "Flags", "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-foreground: var(--primary-soft-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+
+  --color-status-grey-bg: var(--status-grey-bg);
+  --color-status-grey-fg: var(--status-grey-fg);
+  --color-status-grey-dot: var(--status-grey-dot);
+  --color-status-blue-bg: var(--status-blue-bg);
+  --color-status-blue-fg: var(--status-blue-fg);
+  --color-status-blue-dot: var(--status-blue-dot);
+  --color-status-violet-bg: var(--status-violet-bg);
+  --color-status-violet-fg: var(--status-violet-fg);
+  --color-status-violet-dot: var(--status-violet-dot);
+  --color-status-amber-bg: var(--status-amber-bg);
+  --color-status-amber-fg: var(--status-amber-fg);
+  --color-status-amber-dot: var(--status-amber-dot);
+  --color-status-green-bg: var(--status-green-bg);
+  --color-status-green-fg: var(--status-green-fg);
+  --color-status-green-dot: var(--status-green-dot);
+  --color-status-red-bg: var(--status-red-bg);
+  --color-status-red-fg: var(--status-red-fg);
+  --color-status-red-dot: var(--status-red-dot);
+
+  --radius-card: var(--radius-card);
+  --radius-control: var(--radius-control);
+  --shadow-soft: var(--shadow-soft);
+  --shadow-card: var(--shadow-card);
+
+  --ease-silk: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv11", "ss01";
+  }
+  body {
+    @apply bg-background text-foreground text-sm;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+  html {
+    scroll-behavior: smooth;
+    text-rendering: optimizeLegibility;
+  }
+  /* Thin, quiet scrollbars everywhere */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-hover);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    opacity: 1;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility h-control {
+  height: var(--control-height);
+}
+
+/* Square icon button the height of a control (was referenced but never defined). */
+@utility size-control {
+  width: var(--control-height);
+  height: var(--control-height);
+}
+
+/* Hide a scrollbar but keep scrolling (tab strips, chip rows). */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* react-day-picker theme mapped to tokens */
+.silk-rdp {
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: var(--primary-soft);
+  --rdp-today-color: var(--primary);
+  --rdp-day-height: 36px;
+  --rdp-day-width: 36px;
+  --rdp-day_button-height: 34px;
+  --rdp-day_button-width: 34px;
+  --rdp-day_button-border-radius: 8px;
+  --rdp-selected-border: 0;
+  --rdp-nav-height: 36px;
+  font-size: 13px;
+  margin: 0;
+}
+.silk-rdp .rdp-selected .rdp-day_button {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.silk-rdp .rdp-day_button:hover:not([disabled]) {
+  background: var(--accent);
+}
+.silk-rdp .rdp-dropdown {
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+.silk-rdp .rdp-chevron {
+  fill: var(--muted-foreground);
+}
