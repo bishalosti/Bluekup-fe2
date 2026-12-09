@@ -27,10 +27,10 @@ export const PERMISSIONS = {
   "applicant.view": TENANT_USERS,
   "applicant.edit": STAFF,
   "applicant.delete": STAFF,
-  // Cancel needs a backend endpoint (spec B6). The UI must hide the action until it exists.
+  // Cancel uses PATCH /applicants/{id} { personal: { cancelled, cancelled_remarks } }, as the old app does (F16).
   "applicant.cancel": STAFF,
   "applicant.custody": STAFF,
-  "applicant.documents.upload": STAFF,
+  "applicant.documents.upload": { admin: true, super_agency: true, agency: "own" },
   "applicant.files.delete": { admin: true, super_agency: true, agency: "own" },
   "applicant.cv.build": TENANT_USERS,
   "application.add": STAFF,

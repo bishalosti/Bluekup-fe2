@@ -30,10 +30,10 @@ export function TodayBell() {
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip content="Today">
         <PopoverTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={`Today: ${count} events`} className="relative">
+          <Button variant="ghost" size="nav" aria-label={`Today: ${count} events`} className="relative">
             <Bell />
             {count > 0 && (
-              <span className="tabular pointer-events-none absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground ring-2 ring-background">
+              <span className="tabular pointer-events-none absolute top-1 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground ring-2 ring-background">
                 {count > 9 ? "9+" : count}
               </span>
             )}

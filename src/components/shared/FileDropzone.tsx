@@ -21,6 +21,7 @@ export function FileDropzone({
   title = "Drop a file here, or browse",
   hint = "Image or PDF, up to 10 MB",
   icon,
+  rejectMessage,
   className,
 }: {
   onFiles: (files: File[]) => void;
@@ -33,6 +34,8 @@ export function FileDropzone({
   title?: ReactNode;
   hint?: ReactNode;
   icon?: ReactNode;
+  /** Shown instead of the default when a file of the wrong type is chosen. */
+  rejectMessage?: string;
   className?: string;
 }) {
   const inputId = useId();
@@ -54,7 +57,7 @@ export function FileDropzone({
     if (!list?.length) return;
     const files = Array.from(list).slice(0, multiple ? undefined : 1);
     const wrongType = files.find((f) => !accepts(f));
-    if (wrongType) return setError(`${wrongType.name} is not a supported file type.`);
+    if (wrongType) return setError(rejectMessage ?? `${wrongType.name} is not a supported file type.`);
     const tooBig = files.find((f) => f.size > maxSizeMb * MB);
     if (tooBig) return setError(`${tooBig.name} is larger than ${maxSizeMb} MB.`);
     setError(null);

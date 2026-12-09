@@ -24,7 +24,7 @@ export function UserMenu() {
           aria-label="Account menu"
           className="rounded-full transition-shadow hover:ring-4 hover:ring-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <Avatar name={user.name || user.email} />
+          <Avatar name={user.name || user.email} className="size-9 [&_span]:text-xs" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-64">

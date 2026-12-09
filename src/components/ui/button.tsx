@@ -24,6 +24,7 @@ const buttonVariants = cva(
         lg: "h-11 px-5 text-[15px]",
         icon: "size-control",
         "icon-sm": "size-8",
+        nav: "size-10 rounded-full text-muted-foreground hover:text-foreground [&_svg]:size-5",
       },
     },
     defaultVariants: { variant: "secondary", size: "md" },

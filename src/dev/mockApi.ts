@@ -203,6 +203,8 @@ function seed() {
           ? [{ file_name: "medical_certificate_2026.pdf", document_name: "medical_certificate", expiry_date: daysFrom(20), created_at: daysFrom(-10), file_size: "240 KB" }]
           : []),
         ...(i % 2 === 0 ? [{ file_name: "profile.JPG", document_name: "profile", created_at: daysFrom(-30), file_size: "60 KB" }] : []),
+        // The backend builds this bundle; every 4th applicant has one, the rest exercise the browser zip.
+        ...(i % 4 === 0 ? [{ file_name: "download-all.zip", document_name: null, created_at: daysFrom(-2), file_size: "300 KB" }] : []),
       ],
     });
     db.created.set(id, daysFrom(-i * 2));
@@ -934,7 +936,20 @@ async function mockRequestRaw(method: string, path: string, opts: { query?: Q; b
   if (method === "GET" && path === "/file-transfer-links") {
     const stored = mockPhotos.get(`${q?.applicant_id}:${q?.file_name}`);
     if (q?.ops === "download" && stored) return { url: stored, fields: {} };
-    if (q?.ops === "upload") return { url: "about:blank#mock-upload", fields: { key: `uploads/documents/${q?.applicant_id}/${q?.file_name}` } };
+    if (q?.ops === "upload") {
+      // Preview has no S3: record the file as soon as a link is asked for, like the bucket event would.
+      const a = getApplicant(String(q?.applicant_id));
+      const fn = String(q?.file_name);
+      if (!/^profile\./i.test(fn)) {
+        a.related_files_info = a.related_files_info.filter((f) => f.file_name !== fn);
+        a.related_files_info.push({ file_name: fn, document_name: (q?.document_name as string) ?? null, expiry_date: (q?.expiry_date as string) ?? null, created_at: iso(new Date()), file_size: "120 KB" });
+      }
+      return { url: "about:blank#mock-upload", fields: { key: `uploads/documents/${q?.applicant_id}/${fn}` } };
+    }
+    if (q?.ops === "download" && !getApplicant(String(q?.applicant_id)).related_files_info.some((f) => f.file_name === q?.file_name)) {
+      throw new ApiError(404, "notFound", "File not found");
+    }
+    if (q?.ops === "download" && /\.zip$/i.test(String(q?.file_name ?? ""))) return { url: "data:application/zip;base64,UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==", fields: {} };
     if (q?.ops === "download" && /\.(jpe?g|png|webp)$/i.test(String(q?.file_name ?? ""))) {
       const hue = [...String(q?.applicant_id)].reduce((n, c) => n + c.charCodeAt(0), 0) % 360;
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="hsl(${hue} 45% 82%)"/><circle cx="48" cy="38" r="17" fill="hsl(${hue} 30% 45%)"/><path d="M14 96c4-22 18-32 34-32s30 10 34 32z" fill="hsl(${hue} 30% 45%)"/></svg>`;
@@ -1003,12 +1018,17 @@ export async function mockUpload(path: string, file: Blob, query: Q, onProgress?
         original_passport_number: a.personal.pp_number,
       });
     }
-    const info = { file_name: `${query?.type}_${Date.now()}.pdf`, document_name: String(query?.type), expiry_date: daysFrom(180), created_at: iso(new Date()), file_size: "180 KB" };
+    // Police and medical expire 180 days after issue; offer letters carry no expiry (SRS 7.14).
+    const expires = query?.type === "police_clearance" || query?.type === "medical_certificate";
+    const ext = /png/.test(String(file.type)) ? "png" : /jpe?g/.test(String(file.type)) ? "jpg" : "pdf";
+    const info = { file_name: `${query?.type}.${ext}`, document_name: String(query?.type), expiry_date: expires ? daysFrom(170) : null, created_at: iso(new Date()), file_size: "180 KB" };
+    a.related_files_info = a.related_files_info.filter((f) => f.file_name !== info.file_name);
     a.related_files_info.push(info);
     return {
       applicant_id: a.applicant_id,
       type: query?.type,
       verified: true,
+      creation_date: daysFrom(-10),
       expiry_date: info.expiry_date,
       extracted_full_name: nm.toUpperCase(),
       original_full_name: nm,

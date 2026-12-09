@@ -1,41 +1,42 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download, Eye, FileText, Image as ImageIcon, ShieldAlert, Trash2, Upload, XCircle } from "lucide-react";
+import { Download, Eye, FileText, Image as ImageIcon, Loader2, Sparkles, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { isApiError, uploadToPresigned } from "@/api/client";
 import * as ep from "@/api/endpoints";
-import { keys } from "@/api/keys";
 import { useApplicantDocuments } from "@/api/queries";
-import type { ApplicantDetail, DocumentType, DocumentUploadResult } from "@/api/types";
-import { useCan } from "@/auth/useCan";
+import type { ApplicantDetail } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetCloseButton, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip } from "@/components/ui/tooltip";
 import { Combobox } from "@/components/shared/Combobox";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DateField } from "@/components/shared/DateField";
 import { Field } from "@/components/shared/Field";
-import { FileDropzone } from "@/components/shared/FileDropzone";
 import { Pill } from "@/components/shared/Pills";
 import { EmptyState, ErrorState } from "@/components/shared/States";
 import { formatDate } from "@/lib/format";
 import { humanize } from "@/lib/utils";
 import { expiryState } from "../model";
-import { useDeleteFile, useUploadDocument } from "../mutations";
+import { useDeleteFile } from "../mutations";
 import { isProfilePhotoFile } from "../photo";
-
-type UploadType = DocumentType | "other";
-
-const TYPE_OPTIONS: { value: UploadType; label: string }[] = [
-  { value: "offer_letter", label: "Offer letter" },
-  { value: "police_clearance", label: "Police clearance" },
-  { value: "medical_certificate", label: "Medical certificate" },
-  { value: "other", label: "Other" },
-];
-
-const TYPE_LABEL: Record<string, string> = Object.fromEntries(TYPE_OPTIONS.map((t) => [t.value, t.label]));
+import {
+  UPLOAD_TYPES,
+  UPLOAD_TYPE_LABEL,
+  fileErrorMessage,
+  isAiType,
+  isBundle,
+  uploadFileName,
+  useDownloadAll,
+  useFileDownload,
+  useFilePermissions,
+  useUploadFile,
+  type UploadType,
+} from "../files";
+import { AiUploadDialog } from "./AiUploadDialog";
+import { FilePicker } from "./FilePicker";
 
 interface DocRow {
   fileName: string;
@@ -61,20 +62,26 @@ function normalise(raw: unknown): DocRow | null {
   };
 }
 
-const isImage = (n: string) => /\.(png|jpe?g|webp|gif|heic)$/i.test(n);
+const isImage = (n: string) => /\.(png|jpe?g|webp|gif)$/i.test(n);
 const isPdf = (n: string) => /\.pdf$/i.test(n);
+const canPreview = (n: string) => isImage(n) || isPdf(n);
 
-/** Documents tab (spec 6.5). Loads lazily on first open. */
+const docLabel = (r: DocRow) =>
+  isProfilePhotoFile(r.fileName) ? "Profile photo" : (UPLOAD_TYPE_LABEL[r.type ?? ""] ?? (r.type ? humanize(r.type) : "Document"));
+
 export function DocumentsTab({ applicant }: { applicant: ApplicantDetail }) {
-  const can = useCan();
   const id = applicant.applicant_id;
   const docsQ = useApplicantDocuments(id, true);
+  const { canUpload, canDelete } = useFilePermissions(applicant);
   const [preview, setPreview] = useState<DocRow | null>(null);
   const [deleting, setDeleting] = useState<DocRow | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [aiUploading, setAiUploading] = useState(false);
   const del = useDeleteFile(id);
-  const canUpload = can("applicant.documents.upload") && !applicant.personal.cancelled;
+  const dl = useFileDownload(id);
 
-  const rows = useMemo(() => {
+  // Every file, from related_files_info first (it carries dates and types), then the documents list.
+  const all = useMemo(() => {
     const byName = new Map<string, DocRow>();
     for (const f of applicant.related_files_info ?? []) {
       byName.set(f.file_name, { fileName: f.file_name, type: f.document_name, expiry: f.expiry_date, uploaded: f.created_at, size: f.file_size });
@@ -84,15 +91,51 @@ export function DocumentsTab({ applicant }: { applicant: ApplicantDetail }) {
       if (d && !byName.has(d.fileName)) byName.set(d.fileName, d);
     }
     for (const f of applicant.related_files ?? []) if (!byName.has(f)) byName.set(f, { fileName: f });
-    return Array.from(byName.values()).sort((a, b) => (b.uploaded ?? "").localeCompare(a.uploaded ?? ""));
+    return Array.from(byName.values());
   }, [applicant.related_files_info, applicant.related_files, docsQ.data]);
 
+  // The backend's download-all.zip is a bundle, not a document: keep it out of the table.
+  const bundle = all.find((r) => isBundle(r.fileName));
+  const rows = useMemo(
+    () => all.filter((r) => !isBundle(r.fileName)).sort((a, b) => (b.uploaded ?? "").localeCompare(a.uploaded ?? "")),
+    [all],
+  );
+  const fileNames = useMemo(() => rows.map((r) => r.fileName), [rows]);
+  const zip = useDownloadAll(applicant, fileNames, bundle?.fileName);
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+    <>
       <Card className="min-w-0 overflow-hidden">
-        <div className="border-b px-5 py-3">
-          <h3 className="text-[15px] font-semibold">Files</h3>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-3">
+          <h3 className="text-[15px] font-semibold">
+            Files
+            {rows.length > 0 && <span className="tabular ml-2 text-sm font-normal text-muted-foreground">{rows.length}</span>}
+          </h3>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" disabled={rows.length === 0 || zip.busy} onClick={zip.run}>
+              {zip.busy ? <Loader2 className="animate-spin" /> : <Download />}
+              Download all
+            </Button>
+            {canUpload && (
+              <>
+                <Tooltip content="Reads and verifies offer letters, police clearance and medical certificates">
+                  <Button variant="secondary" size="sm" onClick={() => setAiUploading(true)}>
+                    <Sparkles /> Upload with AI
+                  </Button>
+                </Tooltip>
+                <Tooltip content="Store any document without checking">
+                  <Button variant="primary" size="sm" onClick={() => setUploading(true)}>
+                    <Upload /> Upload
+                  </Button>
+                </Tooltip>
+              </>
+            )}
+          </div>
         </div>
+        {bundle?.uploaded && (
+          <p className="border-b bg-muted/40 px-5 py-1.5 text-right text-xs text-muted-foreground">Bundle updated {formatDate(bundle.uploaded)}</p>
+        )}
+
         {docsQ.isLoading && rows.length === 0 ? (
           <div className="space-y-3 p-5">
             {Array.from({ length: 3 }).map((_, i) => (
@@ -102,15 +145,22 @@ export function DocumentsTab({ applicant }: { applicant: ApplicantDetail }) {
         ) : docsQ.error && rows.length === 0 ? (
           <ErrorState error={docsQ.error} onRetry={() => docsQ.refetch()} compact />
         ) : rows.length === 0 ? (
-          <EmptyState icon={<FileText />} title="No documents yet" description={canUpload ? "Upload an offer letter, police clearance or medical certificate." : undefined} compact />
+          <EmptyState icon={<FileText />} title="No documents yet" description={canUpload ? "Upload an offer letter, visa, passport or any other file." : undefined} compact>
+            {canUpload && (
+              <Button size="sm" onClick={() => setUploading(true)}>
+                <Upload /> Upload a file
+              </Button>
+            )}
+          </EmptyState>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
-                  <th className="h-10 px-5 font-medium">Document</th>
-                  <th className="h-10 px-3 font-medium">Expiry</th>
-                  <th className="h-10 px-3 font-medium">Uploaded</th>
+                  <th className="h-10 w-full min-w-48 px-5 font-medium">Document</th>
+                  <th className="h-10 px-3 font-medium whitespace-nowrap">Expiry</th>
+                  <th className="h-10 px-3 font-medium whitespace-nowrap">Uploaded</th>
+                  <th className="h-10 px-3 font-medium whitespace-nowrap">Size</th>
                   <th className="h-10 px-3 font-medium">Status</th>
                   <th className="h-10 px-3" />
                 </tr>
@@ -124,23 +174,35 @@ export function DocumentsTab({ applicant }: { applicant: ApplicantDetail }) {
                         <div className="flex min-w-0 items-center gap-2.5">
                           {isImage(r.fileName) ? <ImageIcon className="size-4 shrink-0 text-muted-foreground" /> : <FileText className="size-4 shrink-0 text-muted-foreground" />}
                           <div className="min-w-0">
-                            <p className="truncate font-medium">{isProfilePhotoFile(r.fileName) ? "Profile photo" : (TYPE_LABEL[r.type ?? ""] ?? (r.type ? humanize(r.type) : "Document"))}</p>
+                            <div className="flex min-w-0 items-center gap-2">
+                              <p className="truncate font-medium">{docLabel(r)}</p>
+                              {isAiType(r.type) && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-primary-soft-foreground">
+                                  <Sparkles className="size-3" /> Verified by AI
+                                </span>
+                              )}
+                            </div>
                             <p className="truncate text-xs text-muted-foreground">{r.fileName}</p>
                           </div>
                         </div>
                       </td>
                       <td className="px-3 whitespace-nowrap">{formatDate(r.expiry)}</td>
                       <td className="px-3 whitespace-nowrap text-muted-foreground">{formatDate(r.uploaded)}</td>
+                      <td className="tabular px-3 whitespace-nowrap text-muted-foreground">{r.size || "—"}</td>
                       <td className="px-3">
                         {state === "expired" ? <Pill tone="red">Expired</Pill> : state === "expiring" ? <Pill tone="amber">Expiring</Pill> : state === "valid" ? <Pill tone="green">Valid</Pill> : <span className="text-muted-foreground">—</span>}
                       </td>
                       <td className="px-3">
                         <div className="flex justify-end gap-0.5">
-                          <Button variant="ghost" size="icon-sm" aria-label={`Preview ${r.fileName}`} onClick={() => setPreview(r)}>
-                            <Eye />
+                          {canPreview(r.fileName) && (
+                            <Button variant="ghost" size="icon-sm" aria-label={`Preview ${r.fileName}`} onClick={() => setPreview(r)}>
+                              <Eye />
+                            </Button>
+                          )}
+                          <Button variant="ghost" size="icon-sm" aria-label={`Download ${r.fileName}`} disabled={dl.busy === r.fileName} onClick={() => dl.download(r.fileName)}>
+                            {dl.busy === r.fileName ? <Loader2 className="animate-spin" /> : <Download />}
                           </Button>
-                          <DownloadButton applicantId={id} fileName={r.fileName} />
-                          {can("applicant.files.delete") && (
+                          {canDelete && (
                             <Button variant="ghost" size="icon-sm" aria-label={`Delete ${r.fileName}`} className="hover:text-destructive" onClick={() => setDeleting(r)}>
                               <Trash2 />
                             </Button>
@@ -156,9 +218,9 @@ export function DocumentsTab({ applicant }: { applicant: ApplicantDetail }) {
         )}
       </Card>
 
-      {canUpload && <UploadPanel applicant={applicant} />}
-
-      <PreviewDrawer applicantId={id} doc={preview} onClose={() => setPreview(null)} />
+      <PreviewDrawer applicantId={id} doc={preview} onClose={() => setPreview(null)} onDownload={dl.download} />
+      {canUpload && <UploadDialog applicant={applicant} open={uploading} onOpenChange={setUploading} />}
+      {canUpload && <AiUploadDialog applicant={applicant} open={aiUploading} onOpenChange={setAiUploading} />}
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(o) => !o && setDeleting(null)}
@@ -167,37 +229,22 @@ export function DocumentsTab({ applicant }: { applicant: ApplicantDetail }) {
         confirmLabel="Delete file"
         onConfirm={() => deleting && del.mutateAsync(deleting.fileName).then(() => setDeleting(null))}
       />
-    </div>
+    </>
   );
 }
 
-function DownloadButton({ applicantId, fileName }: { applicantId: string; fileName: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={`Download ${fileName}`}
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          const { url } = await ep.files.downloadLink(applicantId, fileName);
-          window.open(url, "_blank", "noopener,noreferrer");
-        } catch (e) {
-          toast.error(isApiError(e) ? e.message : "Could not get a download link.");
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <Download />
-    </Button>
-  );
-}
-
-/** Preview in a drawer via a short-lived download link (spec 6.5). */
-function PreviewDrawer({ applicantId, doc, onClose }: { applicantId: string; doc: DocRow | null; onClose: () => void }) {
+/** Preview images and PDFs in a drawer, from a fresh presigned link each time it opens. */
+function PreviewDrawer({
+  applicantId,
+  doc,
+  onClose,
+  onDownload,
+}: {
+  applicantId: string;
+  doc: DocRow | null;
+  onClose: () => void;
+  onDownload: (fileName: string) => void;
+}) {
   const [state, setState] = useState<{ name: string; url?: string; error?: string } | null>(null);
 
   const fileName = doc?.fileName;
@@ -207,7 +254,7 @@ function PreviewDrawer({ applicantId, doc, onClose }: { applicantId: string; doc
     setState({ name: fileName });
     ep.files.downloadLink(applicantId, fileName).then(
       (r) => live && setState({ name: fileName, url: r.url }),
-      (e) => live && setState({ name: fileName, error: isApiError(e) ? e.message : "Could not load the preview." }),
+      (e) => live && setState({ name: fileName, error: fileErrorMessage(e) }),
     );
     return () => {
       live = false;
@@ -227,15 +274,13 @@ function PreviewDrawer({ applicantId, doc, onClose }: { applicantId: string; doc
       <SheetContent size="lg">
         <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
           <div className="min-w-0">
-            <SheetTitle className="truncate text-base font-semibold">{TYPE_LABEL[doc?.type ?? ""] ?? (doc?.type ? humanize(doc.type) : "Document")}</SheetTitle>
+            <SheetTitle className="truncate text-base font-semibold">{doc ? docLabel(doc) : "Document"}</SheetTitle>
             <SheetDescription className="truncate text-xs text-muted-foreground">{doc?.fileName}</SheetDescription>
           </div>
           <div className="flex items-center gap-1">
-            {state?.url && (
-              <Button size="sm" asChild>
-                <a href={state.url} target="_blank" rel="noopener noreferrer">
-                  <Download /> Download
-                </a>
+            {doc && (
+              <Button size="sm" onClick={() => onDownload(doc.fileName)}>
+                <Download /> Download
               </Button>
             )}
             <SheetCloseButton />
@@ -243,15 +288,18 @@ function PreviewDrawer({ applicantId, doc, onClose }: { applicantId: string; doc
         </div>
         <div className="min-h-0 flex-1 bg-muted p-4">
           {state?.error ? (
-            <ErrorState error={new Error(state.error)} title="Could not load the preview" />
+            <ErrorState error={new Error(state.error)} title={state.error} />
           ) : !state?.url ? (
             <Skeleton className="h-full w-full rounded-md bg-card" />
           ) : doc && isImage(doc.fileName) ? (
-            <img src={state.url} alt={doc.fileName} className="mx-auto max-h-full rounded-md object-contain shadow-soft" />
-          ) : doc && isPdf(doc.fileName) ? (
-            <iframe title={doc.fileName} src={state.url} className="h-full w-full rounded-md bg-white" />
+            <img
+              src={state.url}
+              alt={doc.fileName}
+              className="mx-auto max-h-full rounded-md object-contain shadow-soft"
+              onError={() => setState((s) => (s ? { ...s, error: "Could not reach file storage. Try again." } : s))}
+            />
           ) : (
-            <EmptyState title="No preview for this file type" description="Download it to open." />
+            <iframe title={doc?.fileName} src={state.url} className="h-full w-full rounded-md bg-white" />
           )}
         </div>
       </SheetContent>
@@ -259,158 +307,112 @@ function PreviewDrawer({ applicantId, doc, onClose }: { applicantId: string; doc
   );
 }
 
-/** Upload with type. The three verified types go through AI verification; "Other" uses a presigned upload. */
-function UploadPanel({ applicant }: { applicant: ApplicantDetail }) {
-  const id = applicant.applicant_id;
-  const qc = useQueryClient();
-  const [type, setType] = useState<UploadType>("offer_letter");
+/** Upload any file through a presigned POST: type, name (Other only), optional expiry, drag and drop. */
+function UploadDialog({ applicant, open, onOpenChange }: { applicant: ApplicantDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const upload = useUploadFile(applicant.applicant_id);
+  const [type, setType] = useState<UploadType>("visa");
   const [otherName, setOtherName] = useState("");
-  const [otherExpiry, setOtherExpiry] = useState<string | null>(null);
+  const [expiry, setExpiry] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  const [result, setResult] = useState<{ ok: boolean; data?: DocumentUploadResult; message: string } | null>(null);
-  const [round, setRound] = useState(0);
-  const upload = useUploadDocument(id);
+  const [error, setError] = useState<string | null>(null);
 
-  const other = useMutation({
-    mutationFn: async (file: File) => {
-      const ext = file.name.split(".").pop() || "bin";
-      const fileName = `${otherName.trim().replace(/[^\w-]+/g, "_") || "document"}_${Date.now()}.${ext}`;
-      const target = await ep.files.uploadLink(id, fileName, otherName.trim() || "Other", otherExpiry ?? undefined);
-      await uploadToPresigned(target, file, setProgress);
-    },
-    meta: { silentError: true },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.applicant(id) });
-      void qc.invalidateQueries({ queryKey: keys.applicantDocuments(id) });
-    },
-  });
+  const reset = () => {
+    setType("visa");
+    setOtherName("");
+    setExpiry(null);
+    setFile(null);
+    setProgress(null);
+    setError(null);
+  };
 
-  const onFiles = (files: File[]) => {
-    const file = files[0];
+  const busy = upload.isPending;
+  const target = file ? uploadFileName(type, file, otherName) : null;
+  const replaces = target ? (applicant.related_files_info ?? []).some((f) => f.file_name === target) : false;
+
+  const submit = () => {
     if (!file) return;
-    setResult(null);
+    setError(null);
     setProgress(0);
-    if (type === "other") {
-      other.mutate(file, {
-        onSuccess: () => {
-          setProgress(null);
-          setResult({ ok: true, message: "File uploaded." });
-        },
-        onError: (e) => {
-          setProgress(null);
-          setResult({ ok: false, message: isApiError(e) ? e.message : "Upload failed." });
-        },
-      });
-      return;
-    }
     upload.mutate(
-      { type, file, onProgress: setProgress },
+      { type, file, otherName, expiry, onProgress: setProgress },
       {
-        onSuccess: (data) => (setProgress(null), setResult({ ok: data.verified !== false, data, message: data.message ?? "Document verified and uploaded." })),
+        onSuccess: (name) => {
+          toast.success("File uploaded", { description: name });
+          onOpenChange(false);
+          reset();
+        },
         onError: (e) => {
           setProgress(null);
-          const body = isApiError(e) ? (e.body as DocumentUploadResult | undefined) : undefined;
-          setResult({ ok: false, data: body && typeof body === "object" ? body : undefined, message: isApiError(e) ? e.message : "Upload failed." });
+          setError(fileErrorMessage(e));
         },
       },
     );
   };
 
-  const busy = upload.isPending || other.isPending;
-
   return (
-    <Card className="h-fit">
-      <div className="border-b px-5 py-3">
-        <h3 className="flex items-center gap-2 text-[15px] font-semibold">
-          <Upload className="size-4 text-muted-foreground" /> Upload
-        </h3>
-      </div>
-      <div className="space-y-4 p-5">
-        <Field label="Document type" required>
-          <Combobox value={type} onChange={(v) => v && setType(v as UploadType)} options={TYPE_OPTIONS} disabled={busy} />
-        </Field>
-        {type === "other" && (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-            <Field label="Name" required>
-              <Input value={otherName} onChange={(e) => setOtherName(e.target.value)} placeholder="e.g. Training certificate" />
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (busy) return;
+        onOpenChange(o);
+        if (!o) reset();
+      }}
+    >
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Upload a file</DialogTitle>
+          <DialogDescription>Stores the file as it is, without reading or checking it.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Type" required>
+              <Combobox
+                value={type}
+                onChange={(v) => v && setType(v as UploadType)}
+                options={UPLOAD_TYPES.map((t) => ({ value: t.value, label: t.label }))}
+                disabled={busy}
+                aria-label="Type"
+              />
             </Field>
             <Field label="Expiry date">
-              <DateField value={otherExpiry} onChange={setOtherExpiry} />
+              <DateField value={expiry} onChange={setExpiry} disabled={busy} />
             </Field>
           </div>
-        )}
-        <FileDropzone
-          key={round}
-          onFiles={onFiles}
-          progress={progress}
-          disabled={busy || (type === "other" && !otherName.trim())}
-          title={busy ? (type === "other" ? "Uploading…" : "Uploading and verifying…") : "Drop the file, or browse"}
-          hint={type === "other" ? "Image or PDF, up to 10 MB" : "We check the name and passport number match this applicant."}
-        />
-        {result && <VerificationResult result={result} applicant={applicant} onRetry={() => { setResult(null); setProgress(null); setRound((r) => r + 1); }} />}
-      </div>
-    </Card>
-  );
-}
-
-/** AI verification result (spec 6.5, 8): extracted vs expected, side by side. */
-function VerificationResult({
-  result,
-  applicant,
-  onRetry,
-}: {
-  result: { ok: boolean; data?: DocumentUploadResult; message: string };
-  applicant: ApplicantDetail;
-  onRetry: () => void;
-}) {
-  const d = result.data;
-  const nameMatch = d ? norm(d.extracted_full_name) === norm(d.original_full_name) : undefined;
-  const ppMatch = d ? norm(d.extracted_passport_number) === norm(d.original_passport_number) : undefined;
-
-  return (
-    <div className={result.ok ? "space-y-3 rounded-[var(--radius-control)] border border-status-green-dot/30 bg-status-green-bg p-3" : "space-y-3 rounded-[var(--radius-control)] border border-status-red-dot/30 bg-status-red-bg p-3"}>
-      <p className={result.ok ? "flex items-start gap-2 text-sm font-medium text-status-green-fg" : "flex items-start gap-2 text-sm font-medium text-status-red-fg"}>
-        {result.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <ShieldAlert className="mt-0.5 size-4 shrink-0" />}
-        {result.ok ? result.message : d?.ErrorMessage || result.message}
-      </p>
-      {d && (d.extracted_full_name || d.extracted_passport_number) && (
-        <table className="w-full rounded-md bg-card text-xs">
-          <thead>
-            <tr className="text-left text-muted-foreground">
-              <th className="px-2 py-1.5 font-medium" />
-              <th className="px-2 py-1.5 font-medium">On document</th>
-              <th className="px-2 py-1.5 font-medium">Applicant</th>
-            </tr>
-          </thead>
-          <tbody>
-            <MatchRow label="Name" found={d.extracted_full_name} expected={d.original_full_name || [applicant.personal.first_name, applicant.personal.last_name].join(" ")} ok={nameMatch} />
-            <MatchRow label="Passport" found={d.extracted_passport_number} expected={d.original_passport_number || applicant.personal.pp_number} ok={ppMatch} />
-          </tbody>
-        </table>
-      )}
-      {result.ok && d?.expiry_date && <p className="text-xs text-status-green-fg">Valid until {formatDate(d.expiry_date)}</p>}
-      {!result.ok && (
-        <Button size="sm" onClick={onRetry}>
-          <Upload /> Upload again
-        </Button>
-      )}
-    </div>
-  );
-}
-
-const norm = (s?: string | null) => (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-
-function MatchRow({ label, found, expected, ok }: { label: string; found?: string; expected?: string; ok?: boolean }) {
-  return (
-    <tr className="border-t">
-      <td className="px-2 py-1.5 text-muted-foreground">{label}</td>
-      <td className="px-2 py-1.5 font-medium">
-        <span className="inline-flex items-center gap-1">
-          {ok === false ? <XCircle className="size-3.5 text-destructive" /> : ok ? <CheckCircle2 className="size-3.5 text-status-green-fg" /> : null}
-          {found || "Not found"}
-        </span>
-      </td>
-      <td className="px-2 py-1.5">{expected || "—"}</td>
-    </tr>
+          {type === "other" && (
+            <Field label="File name" hint="Spaces become underscores.">
+              <Input value={otherName} onChange={(e) => setOtherName(e.target.value)} placeholder={file?.name ?? "e.g. Training certificate"} disabled={busy} />
+            </Field>
+          )}
+          <Field label="File" required>
+            <FilePicker
+              file={file}
+              onChange={(f) => {
+                setError(null);
+                setFile(f);
+              }}
+              progress={progress}
+              disabled={busy}
+            />
+          </Field>
+          {target && !busy && (
+            <p className="text-xs text-muted-foreground">
+              Saved as <span className="font-medium text-foreground">{target}</span>
+              {replaces && " and replaces the existing file"}
+            </p>
+          )}
+          {error && <p className="rounded-[var(--radius-control)] bg-status-red-bg px-3 py-2 text-sm text-status-red-fg">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" disabled={busy} onClick={() => (onOpenChange(false), reset())}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!file || busy} onClick={submit}>
+            {busy ? <Loader2 className="animate-spin" /> : <Upload />}
+            {busy ? "Uploading…" : "Upload"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

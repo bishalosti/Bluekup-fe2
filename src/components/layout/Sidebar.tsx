@@ -29,7 +29,7 @@ export function Sidebar({ mobile, onNavigate }: { mobile?: boolean; onNavigate?:
         mobile && "w-full",
       )}
     >
-      <div className={cn("flex h-14 shrink-0 items-center", collapsed ? "justify-center" : "px-5")}>
+      <div className={cn("flex h-16 shrink-0 items-center", collapsed ? "justify-center" : "px-5")}>
         <BrandMark collapsed={collapsed} />
       </div>
 

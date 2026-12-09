@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Ban, Briefcase, Check, ChevronDown, Copy, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, Briefcase, Check, ChevronDown, Copy, Loader2, MoreHorizontal, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { isApiError } from "@/api/client";
 import { useApplicant } from "@/api/queries";
-import { useRole } from "@/auth/session";
+import { useRole, useSessionUser } from "@/auth/session";
 import { useCan } from "@/auth/useCan";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -24,6 +26,8 @@ import { ErrorState } from "@/components/shared/States";
 import { useUrlState } from "@/hooks/useUrlState";
 import { ageFrom } from "@/lib/format";
 import { AddToDemandDialog } from "../AddToDemandDialog";
+import { CancelApplicantDialog } from "../CancelApplicantDialog";
+import { useUpdateApplicant } from "../mutations";
 import { CvMenuButton } from "../CvMenu";
 import { DeleteApplicantDialog } from "../DeleteApplicantDialog";
 import { agencyLabel, currentDemand, fullName, genderLabel, nationalityLabel, usePositionLabel } from "../model";
@@ -45,6 +49,7 @@ export default function ApplicantProfile() {
   const { applicantId } = useParams();
   const q = useApplicant(applicantId);
   const role = useRole();
+  const user = useSessionUser();
   const can = useCan();
   const url = useUrlState();
   const navigate = useNavigate();
@@ -53,6 +58,8 @@ export default function ApplicantProfile() {
   const [statusFor, setStatusFor] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const reactivate = useUpdateApplicant(applicantId ?? "");
 
   if (q.isLoading) return <ProfileSkeleton />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -76,8 +83,8 @@ export default function ApplicantProfile() {
       render: () => <DemandsTab applicant={a} onAddToDemand={() => setAdding(true)} onUpdateStatus={(id) => setStatusFor(id)} />,
     },
     { id: "timeline", label: "Timeline", show: !isCompany, render: () => <TimelineTab applicant={a} /> },
-    // Company document access is an open business question (Q4), so it stays hidden for now.
-    { id: "documents", label: "Documents", show: !isCompany, render: () => <DocumentsTab applicant={a} /> },
+    // Company: download only (the API limits it to applicants on the company's own demands).
+    { id: "documents", label: "Documents", show: true, render: () => <DocumentsTab applicant={a} /> },
     { id: "education", label: "Education and experience", show: true, render: () => <EducationTab applicant={a} /> },
     { id: "events", label: "Events", show: can("events.view"), render: () => <EventsTab applicant={a} /> },
   ];
@@ -94,7 +101,7 @@ export default function ApplicantProfile() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-center gap-4">
           {/* The photo is the applicant's profile.JPG file; staff click it to upload a new one. */}
-          <ProfilePhoto applicant={a} name={name} canUpload={can("applicant.documents.upload") && !cancelled} />
+          <ProfilePhoto applicant={a} name={name} canUpload={can("applicant.documents.upload") && !cancelled && (role !== "agency" || (!!user?.agencyId && user.agencyId === p.agency_id))} />
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-[22px] font-semibold tracking-[-0.02em]">{name}</h1>
@@ -111,7 +118,7 @@ export default function ApplicantProfile() {
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <CvMenuButton applicantId={a.applicant_id} applicantName={name} />
-          {(can("application.add") || can("applicant.delete")) && (
+          {(can("application.add") || can("applicant.cancel") || can("applicant.delete")) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="icon" aria-label="More actions">
@@ -124,10 +131,14 @@ export default function ApplicantProfile() {
                     <Briefcase /> Add to demand
                   </DropdownMenuItem>
                 )}
-                {/* Cancel applicant is hidden: the API has no cancel contract yet (spec F16, B6). */}
+                {can("applicant.cancel") && !cancelled && (
+                  <DropdownMenuItem onSelect={() => setCancelling(true)}>
+                    <Ban /> Cancel applicant
+                  </DropdownMenuItem>
+                )}
                 {can("applicant.delete") && (
                   <>
-                    {can("application.add") && !cancelled && <DropdownMenuSeparator />}
+                    {((can("application.add") || can("applicant.cancel")) && !cancelled) && <DropdownMenuSeparator />}
                     <DropdownMenuItem destructive onSelect={() => setDeleting(true)}>
                       <Trash2 /> Delete applicant
                     </DropdownMenuItem>
@@ -151,6 +162,24 @@ export default function ApplicantProfile() {
             <p className="font-medium">This applicant is cancelled</p>
             <p className="break-words opacity-90">{p.cancelled_remarks?.trim() || "No reason was recorded."}</p>
           </div>
+          {can("applicant.cancel") && (
+            <Button
+              size="sm"
+              className="ml-auto shrink-0"
+              disabled={reactivate.isPending}
+              onClick={() =>
+                reactivate.mutate(
+                  { personal: { cancelled: false, cancelled_remarks: null } },
+                  {
+                    onSuccess: () => toast.success(`${name} reactivated`),
+                    onError: (e) => toast.error(isApiError(e) ? e.message : "Could not reactivate. Try again."),
+                  },
+                )
+              }
+            >
+              {reactivate.isPending ? <Loader2 className="animate-spin" /> : <RotateCcw />} Reactivate
+            </Button>
+          )}
         </div>
       )}
 
@@ -219,6 +248,7 @@ export default function ApplicantProfile() {
         onOpenChange={setAdding}
         targets={[{ applicant_id: a.applicant_id, name, pp_expiration_date: p.pp_expiration_date ?? null, demands: a.demands }]}
       />
+      <CancelApplicantDialog applicantId={a.applicant_id} name={name} open={cancelling} onOpenChange={setCancelling} />
       <DeleteApplicantDialog
         open={deleting}
         onOpenChange={setDeleting}

@@ -47,8 +47,8 @@ export function AppShell() {
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b bg-background/80 px-3 backdrop-blur-md supports-[backdrop-filter]:bg-background/65 sm:px-6">
-          <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation" onClick={() => setMobileNav(true)}>
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b bg-background/80 px-3 backdrop-blur-md supports-[backdrop-filter]:bg-background/65 sm:px-6">
+          <Button variant="ghost" size="nav" className="lg:hidden" aria-label="Open navigation" onClick={() => setMobileNav(true)}>
             <Menu />
           </Button>
           <div className="min-w-0 flex-1">
@@ -58,21 +58,21 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="hidden h-9 w-72 items-center gap-2.5 rounded-[var(--radius-control)] border border-input bg-card pr-1.5 pl-3 text-sm text-muted-foreground shadow-xs transition-[background-color,border-color] duration-150 hover:bg-accent/60 md:flex"
+            className="hidden h-10 w-80 items-center gap-2.5 rounded-[var(--radius-control)] border border-input bg-card pr-1.5 pl-3 text-sm text-muted-foreground shadow-xs transition-[background-color,border-color] duration-150 hover:bg-accent/60 md:flex"
           >
             <Search className="size-4 shrink-0" />
             <span className="flex-1 text-left">Search…</span>
             <Kbd className="px-1.5">{isMac ? "⌘K" : "Ctrl K"}</Kbd>
           </button>
-          <Button variant="ghost" size="icon" className="md:hidden" aria-label="Search" onClick={() => setPaletteOpen(true)}>
+          <Button variant="ghost" size="nav" className="md:hidden" aria-label="Search" onClick={() => setPaletteOpen(true)}>
             <Search />
           </Button>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             <TodayBell />
             <QuickCreate />
             <ThemeMenu />
-            <div className="mx-1.5 h-5 w-px bg-border" aria-hidden />
+            <div className="mx-2 h-6 w-px bg-border" aria-hidden />
             <UserMenu />
           </div>
         </header>

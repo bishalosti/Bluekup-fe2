@@ -19,7 +19,7 @@ export function ThemeMenu() {
     <DropdownMenu>
       <Tooltip content="Appearance">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Appearance">
+          <Button variant="ghost" size="nav" aria-label="Appearance">
             {resolvedTheme === "dark" ? <Moon /> : <Sun />}
           </Button>
         </DropdownMenuTrigger>

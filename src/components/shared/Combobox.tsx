@@ -121,6 +121,8 @@ export function Combobox({
   );
 }
 
+const MAX_CHIPS = 3;
+
 /** Searchable multi select (e.g. agencies on a demand, spec 6.7). */
 export function MultiCombobox({
   value,
@@ -140,33 +142,69 @@ export function MultiCombobox({
           role="combobox"
           aria-expanded={open}
           aria-invalid={p["aria-invalid"] || p.error || undefined}
-          className={cn(inputClass, "h-auto min-h-[var(--control-height)] flex-wrap items-center gap-1 py-1 text-left", p.className)}
+          className={cn(
+            inputClass.replace("h-control", ""),
+            "h-auto min-h-[var(--control-height)] gap-2 py-[5px] pr-2 text-left",
+            selected.length ? "pl-1.5" : "pl-3",
+            p.className,
+          )}
         >
           {p.loading ? (
             <Skeleton className="h-4 w-24" />
           ) : selected.length ? (
-            selected.map((o) => (
-              <span key={o.value} className="inline-flex h-6 items-center gap-1 rounded-md bg-muted px-2 text-xs font-medium">
-                {o.label}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+              {selected.slice(0, MAX_CHIPS).map((o) => (
                 <span
-                  role="button"
-                  tabIndex={-1}
-                  aria-label={`Remove ${o.label}`}
-                  className="text-muted-foreground hover:text-foreground"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    toggle(o.value);
-                  }}
+                  key={o.value}
+                  title={o.label}
+                  className="inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-md border border-border/60 bg-muted/70 pr-1 pl-2 text-xs font-medium"
                 >
-                  <X className="size-3" />
+                  <span className="truncate whitespace-nowrap">{o.label}</span>
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    aria-label={`Remove ${o.label}`}
+                    className="grid size-4 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggle(o.value);
+                    }}
+                  >
+                    <X className="size-3" />
+                  </span>
                 </span>
-              </span>
-            ))
+              ))}
+              {selected.length > MAX_CHIPS && (
+                <span
+                  className="inline-flex h-6 shrink-0 items-center rounded-md bg-primary-soft px-2 text-xs font-medium text-primary-soft-foreground"
+                  title={selected.slice(MAX_CHIPS).map((o) => o.label).join(", ")}
+                >
+                  +{selected.length - MAX_CHIPS} more
+                </span>
+              )}
+            </span>
           ) : (
-            <span className="text-muted-foreground">{p.placeholder ?? "Select"}</span>
+            <span className="flex-1 truncate text-muted-foreground">{p.placeholder ?? "Select"}</span>
           )}
-          <ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" />
+          <span className="flex shrink-0 items-center gap-0.5 self-center">
+            {selected.length > 0 && !p.disabled && (
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label="Clear all"
+                className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onChange([]);
+                }}
+              >
+                <X className="size-3.5" />
+              </span>
+            )}
+            <ChevronsUpDown className="size-4 text-muted-foreground" />
+          </span>
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-60">

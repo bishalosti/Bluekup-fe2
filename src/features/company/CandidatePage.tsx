@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Pill } from "@/components/shared/Pills";
 import { ErrorState, NoAccess } from "@/components/shared/States";
 import { genderLabel, nationalityLabel } from "@/features/applicants/model";
+import { DocumentsTab } from "@/features/applicants/profile/DocumentsTab";
 import { useDemandPositionLabel } from "@/features/demands/model";
 import { ageFrom } from "@/lib/format";
 import { CvButton, DecisionButtons, RevokeButton } from "./CandidateCard";
@@ -67,6 +68,9 @@ export default function CandidatePage() {
       <Card className="p-5">
         <CandidateBody detail={detail} />
       </Card>
+
+      {/* Download only: upload and delete are staff actions, so they never show for Company. */}
+      <DocumentsTab applicant={detail} />
     </div>
   );
 }

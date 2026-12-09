@@ -26,7 +26,7 @@ export function QuickCreate() {
     <DropdownMenu>
       <Tooltip content="Create">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Create">
+          <Button variant="ghost" size="nav" aria-label="Create">
             <Plus />
           </Button>
         </DropdownMenuTrigger>
